@@ -1,0 +1,48 @@
+name: Overlay QA & Auto-PR
+
+on:
+  push:
+    branches:
+      - 'dev-*'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pkgcheck-qa:
+    runs-on: ubuntu-latest
+    container:
+      image: gentoo/stage3:latest
+    steps:
+      - name: Checkout overlay
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync Portage tree & install pkgcheck
+        run: |
+          mkdir -p /etc/portage/repos.conf
+          emerge-webrsync
+          emerge --quiet --usepkg dev-util/pkgcheck
+
+      - name: Run pkgcheck QA scan
+        run: |
+          pkgcheck scan --exit error
+
+  create-pr:
+    needs: pkgcheck-qa
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout overlay
+        uses: actions/checkout@v4
+
+      - name: Create Pull Request to master
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr create \
+            --base master \
+            --head "${GITHUB_REF_NAME}" \
+            --title "Auto-bump packages (${GITHUB_REF_NAME})" \
+            --body "Automated version bump via \`nvchecker\`, \`node-ebuilder\`, and \`pkgdev\`. Passed \`pkgcheck\` QA."
